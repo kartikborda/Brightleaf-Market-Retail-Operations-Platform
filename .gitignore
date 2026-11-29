@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.py[cod]
+
+# Build outputs
+dist/
+.next/
+out/
+*.tsbuildinfo
+
+# Environment files & secrets (never commit)
+.env
+.env.local
+.env.*.local
+
+# Runtime simulation & uploaded files
+runtime/
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db

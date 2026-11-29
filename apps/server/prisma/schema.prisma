@@ -1,0 +1,385 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Store {
+  storeId   String   @id @map("store_id")
+  storeName String   @map("store_name")
+  address   String
+  city      String
+  state     String
+  timezone  String
+  devices   Device[]
+  staff     Staff[]
+
+  @@map("stores")
+}
+
+model Device {
+  id          Int    @id @default(autoincrement())
+  storeId     String @map("store_id")
+  deviceId    String @map("device_id")
+  deviceType  String @map("device_type")
+  displayName String @map("display_name")
+  store       Store  @relation(fields: [storeId], references: [storeId])
+
+  @@unique([storeId, deviceId])
+  @@map("devices")
+}
+
+model Staff {
+  id      Int    @id @default(autoincrement())
+  storeId String @map("store_id")
+  staffId String @map("staff_id")
+  name    String
+  role    String
+  store   Store  @relation(fields: [storeId], references: [storeId])
+
+  @@unique([storeId, staffId])
+  @@map("staff")
+}
+
+model Department {
+  code            String @id
+  name            String
+  defaultTaxGroup String @map("default_tax_group")
+  minAge          Int    @default(0) @map("min_age")
+
+  @@map("departments")
+}
+
+model TaxGroup {
+  code        String  @id
+  ratePercent Decimal @map("rate_percent") @db.Decimal(5, 2)
+  description String
+
+  @@map("tax_groups")
+}
+
+model PriceListItem {
+  id             Int      @id @default(autoincrement())
+  storeId        String   @map("store_id")
+  itemCode       String   @map("item_code")
+  variant        String
+  description    String
+  departmentCode String   @map("department_code")
+  price          Decimal  @db.Decimal(12, 2)
+  taxGroup       String   @map("tax_group")
+  minAge         Int      @default(0) @map("min_age")
+  unit           String   @default("EA")
+  containers     Int      @default(0)
+  active         Boolean  @default(true)
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@unique([storeId, itemCode, variant])
+  @@index([storeId, departmentCode])
+  @@map("price_list_items")
+}
+
+model ProcessedFile {
+  id               Int       @id @default(autoincrement())
+  filename         String
+  fileType         String    @map("file_type")
+  formatVersion    String?   @map("format_version")
+  storeId          String?   @map("store_id")
+  contentHash      String    @unique @map("content_hash")
+  status           String
+  processedAt      DateTime  @default(now()) @map("processed_at")
+  fileTimestamp    DateTime? @map("file_timestamp")
+  recordsAccepted  Int       @default(0) @map("records_accepted")
+  recordsDuplicate Int       @default(0) @map("records_duplicate")
+  recordsFlagged   Int       @default(0) @map("records_flagged")
+  errors           Int       @default(0)
+  errorDetails     String?   @map("error_details")
+  quarantineReason String?   @map("quarantine_reason")
+
+  transactions   Transaction[]
+  shiftSummaries ShiftSummary[]
+  eodSummaries   EodSummary[]
+
+  @@index([filename])
+  @@index([status])
+  @@map("processed_files")
+}
+
+model Transaction {
+  id              Int       @id @default(autoincrement())
+  storeId         String    @map("store_id")
+  seq             Int
+  type            String
+  status          String
+  deviceId        String    @map("device_id")
+  staffId         String    @map("staff_id")
+  shiftNo         Int       @map("shift_no")
+  businessDate    DateTime  @map("business_date") @db.Date
+  startTime       DateTime  @map("start_time")
+  endTime         DateTime  @map("end_time")
+  originalSeq     Int?      @map("original_seq")
+  netAmount       Decimal   @default(0) @map("net_amount") @db.Decimal(12, 2)
+  taxAmount       Decimal   @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  giftCardLoads   Decimal   @default(0) @map("gift_card_loads") @db.Decimal(12, 2)
+  grandTotal      Decimal   @default(0) @map("grand_total") @db.Decimal(12, 2)
+  flagged         Boolean   @default(false)
+  flagReasons     Json?     @map("flag_reasons")
+  processedFileId Int?      @map("processed_file_id")
+  processedFile   ProcessedFile? @relation(fields: [processedFileId], references: [id])
+
+  lines            TransactionLine[]
+  tenders          TransactionTender[]
+  taxes            TransactionTax[]
+  giftCardActivity GiftCardActivity[]
+  cashDrop         CashDrop?
+
+  @@unique([storeId, seq])
+  @@index([storeId, businessDate])
+  @@index([storeId, businessDate, shiftNo])
+  @@index([type, status])
+  @@map("transactions")
+}
+
+model TransactionLine {
+  id             Int         @id @default(autoincrement())
+  transactionId  Int         @map("transaction_id")
+  lineNo         Int         @map("line_no")
+  lineType       String      @map("line_type")
+  itemCode       String?     @map("item_code")
+  variant        String?
+  description    String
+  departmentCode String?     @map("department_code")
+  quantity       Decimal     @db.Decimal(12, 3)
+  unitPrice      Decimal     @map("unit_price") @db.Decimal(12, 2)
+  amount         Decimal     @db.Decimal(12, 2)
+  taxGroup       String?     @map("tax_group")
+  voided         Boolean     @default(false)
+  flagged        Boolean     @default(false)
+  flagReason     String?     @map("flag_reason")
+  transaction    Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+  @@index([departmentCode])
+  @@map("transaction_lines")
+}
+
+model TransactionTender {
+  id            Int         @id @default(autoincrement())
+  transactionId Int         @map("transaction_id")
+  tenderType    String      @map("tender_type")
+  amount        Decimal     @db.Decimal(12, 2)
+  tendered      Decimal?    @db.Decimal(12, 2)
+  change        Decimal?    @db.Decimal(12, 2)
+  cardType      String?     @map("card_type")
+  lastFour      String?     @map("last_four")
+  authCode      String?     @map("auth_code")
+  wallet        String?
+  accountId     String?     @map("account_id")
+  cardSuffix    String?     @map("card_suffix")
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+  @@index([tenderType])
+  @@map("transaction_tenders")
+}
+
+model TransactionTax {
+  id            Int         @id @default(autoincrement())
+  transactionId Int         @map("transaction_id")
+  taxGroup      String      @map("tax_group")
+  taxable       Decimal     @db.Decimal(12, 2)
+  taxAmount     Decimal     @map("tax_amount") @db.Decimal(12, 2)
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+  @@map("transaction_taxes")
+}
+
+model GiftCardActivity {
+  id            Int         @id @default(autoincrement())
+  transactionId Int         @map("transaction_id")
+  lineNo        Int         @map("line_no")
+  action        String
+  cardLastFour  String      @map("card_last_four")
+  amount        Decimal     @db.Decimal(12, 2)
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@index([transactionId])
+  @@map("gift_card_activity")
+}
+
+model CashDrop {
+  id            Int         @id @default(autoincrement())
+  transactionId Int         @unique @map("transaction_id")
+  envelopeNo    String      @map("envelope_no")
+  amount        Decimal     @db.Decimal(12, 2)
+  status        String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  @@map("cash_drops")
+}
+
+model ShiftSummary {
+  id              Int            @id @default(autoincrement())
+  storeId         String         @map("store_id")
+  businessDate    DateTime       @map("business_date") @db.Date
+  shiftNo         Int            @map("shift_no")
+  closedAt        DateTime       @map("closed_at")
+  openingFloat    Decimal        @map("opening_float") @db.Decimal(12, 2)
+  countedCash     Decimal        @map("counted_cash") @db.Decimal(12, 2)
+  tenders         Json
+  giftCards       Json           @map("gift_cards")
+  cashDrops       Json           @map("cash_drops")
+  exceptions      Json
+  accountCharges  Json           @map("account_charges")
+  processedFileId Int?           @map("processed_file_id")
+  processedFile   ProcessedFile? @relation(fields: [processedFileId], references: [id])
+
+  @@unique([storeId, businessDate, shiftNo])
+  @@map("shift_summaries")
+}
+
+model EodSummary {
+  id                    Int            @id @default(autoincrement())
+  storeId               String         @map("store_id")
+  businessDate          DateTime       @map("business_date") @db.Date
+  closedAt              DateTime       @map("closed_at")
+  reportedTransactions  Int            @map("reported_transactions")
+  reportedNetSales      Decimal        @map("reported_net_sales") @db.Decimal(12, 2)
+  reportedTax           Decimal        @map("reported_tax") @db.Decimal(12, 2)
+  reportedGiftCardLoads Decimal        @map("reported_gift_card_loads") @db.Decimal(12, 2)
+  reportedGrandTotal    Decimal        @map("reported_grand_total") @db.Decimal(12, 2)
+  departments           Json
+  taxes                 Json
+  tenders               Json
+  giftCards             Json           @map("gift_cards")
+  cashDrops             Json           @map("cash_drops")
+  exceptions            Json
+  accountCharges        Json           @map("account_charges")
+  processedFileId       Int?           @map("processed_file_id")
+  processedFile         ProcessedFile? @relation(fields: [processedFileId], references: [id])
+
+  @@unique([storeId, businessDate])
+  @@map("eod_summaries")
+}
+
+model ChangeFile {
+  id            Int              @id @default(autoincrement())
+  changeId      String           @unique @map("change_id")
+  storeId       String           @map("store_id")
+  status        String
+  createdAt     DateTime         @default(now()) @map("created_at")
+  processedAt   DateTime?        @map("processed_at")
+  overallResult String?          @map("overall_result")
+  errorCode     String?          @map("error_code")
+  errorMessage  String?          @map("error_message")
+  filename      String
+  items         ChangeFileItem[]
+
+  @@index([storeId, status])
+  @@map("change_files")
+}
+
+model ChangeFileItem {
+  id             Int        @id @default(autoincrement())
+  changeFileId   Int        @map("change_file_id")
+  action         String
+  itemCode       String     @map("item_code")
+  variant        String
+  description    String?
+  departmentCode String?    @map("department_code")
+  taxGroup       String?    @map("tax_group")
+  minAge         Int?       @map("min_age")
+  unit           String?
+  containers     Int?
+  oldPrice       Decimal?   @map("old_price") @db.Decimal(12, 2)
+  newPrice       Decimal?   @map("new_price") @db.Decimal(12, 2)
+  result         String?
+  errorCode      String?    @map("error_code")
+  errorMessage   String?    @map("error_message")
+  changeFile     ChangeFile @relation(fields: [changeFileId], references: [id], onDelete: Cascade)
+
+  @@index([changeFileId])
+  @@map("change_file_items")
+}
+
+model BusinessAccount {
+  accountId    String          @id @map("account_id")
+  businessName String          @map("business_name")
+  homeStore    String          @map("home_store")
+  creditLimit  Decimal         @map("credit_limit") @db.Decimal(12, 2)
+  terms        String
+  status       String
+  charges      AccountCharge[]
+
+  @@map("business_accounts")
+}
+
+model AccountCharge {
+  id             Int             @id @default(autoincrement())
+  accountId      String          @map("account_id")
+  storeId        String          @map("store_id")
+  transactionSeq Int             @map("transaction_seq")
+  amount         Decimal         @db.Decimal(12, 2)
+  businessDate   DateTime        @map("business_date") @db.Date
+  account        BusinessAccount @relation(fields: [accountId], references: [accountId])
+
+  @@unique([storeId, transactionSeq, accountId])
+  @@index([accountId, businessDate])
+  @@map("account_charges")
+}
+
+model Invoice {
+  id               Int           @id @default(autoincrement())
+  supplierName     String?       @map("supplier_name")
+  invoiceNumber    String?       @map("invoice_number")
+  invoiceDate      DateTime?     @map("invoice_date") @db.Date
+  fees             Decimal       @default(0) @db.Decimal(12, 2)
+  discounts        Decimal       @default(0) @db.Decimal(12, 2)
+  invoiceTotal     Decimal       @default(0) @map("invoice_total") @db.Decimal(12, 2)
+  status           String        @default("DRAFT")
+  originalFilename String        @map("original_filename")
+  storedFilePath   String        @map("stored_file_path")
+  aiExtraction     Json?         @map("ai_extraction")
+  uploadedAt       DateTime      @default(now()) @map("uploaded_at")
+  approvedAt       DateTime?     @map("approved_at")
+  lines            InvoiceLine[]
+
+  @@map("invoices")
+}
+
+model InvoiceLine {
+  id                   Int      @id @default(autoincrement())
+  invoiceId            Int      @map("invoice_id")
+  lineNo               Int      @map("line_no")
+  extractedItemCode    String?  @map("extracted_item_code")
+  extractedDescription String   @map("extracted_description")
+  caseQuantity         Decimal  @map("case_quantity") @db.Decimal(12, 3)
+  unitsPerCase         Int      @map("units_per_case")
+  caseCost             Decimal  @map("case_cost") @db.Decimal(12, 2)
+  lineTotal            Decimal  @map("line_total") @db.Decimal(12, 2)
+  unitCost             Decimal  @map("unit_cost") @db.Decimal(12, 4)
+  matchedItemCode      String?  @map("matched_item_code")
+  matchedVariant       String?  @map("matched_variant")
+  matchConfidence      Decimal? @map("match_confidence") @db.Decimal(5, 4)
+  matchStatus          String   @default("UNMATCHED") @map("match_status")
+  sellingPrice         Decimal? @map("selling_price") @db.Decimal(12, 2)
+  marginPercent        Decimal? @map("margin_percent") @db.Decimal(7, 2)
+  invoice              Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@map("invoice_lines")
+}
+
+model AskQueryLog {
+  id              Int      @id @default(autoincrement())
+  question        String
+  selectedTool    String   @map("selected_tool")
+  validatedParams Json     @map("validated_params")
+  result          Json
+  askedAt         DateTime @default(now()) @map("asked_at")
+
+  @@map("ask_query_logs")
+}
